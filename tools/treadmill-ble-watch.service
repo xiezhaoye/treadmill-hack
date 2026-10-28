@@ -1,0 +1,20 @@
+[Unit]
+Description=跑步机 BLE 断连取证器（订阅 ESP32 web_server 日志流）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/treadmill-web
+Environment=ESP_HOST=192.168.199.123
+Environment=ESP_PORT=80
+Environment=LOG_DIR=%h/treadmill-web/logs
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 %h/treadmill-web/ble-watch.py
+Restart=always
+RestartSec=5
+StandardOutput=append:%h/treadmill-web/logs/ble-watch.out
+StandardError=append:%h/treadmill-web/logs/ble-watch.out
+
+[Install]
+WantedBy=default.target

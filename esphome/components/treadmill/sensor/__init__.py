@@ -23,12 +23,12 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         cv.Optional(CONF_INCLINE): sensor.sensor_schema(
             unit_of_measurement="%",
-            accuracy_decimals=0,
+            accuracy_decimals=1,
             icon="mdi:slope-uphill",
         ),
         cv.Optional(CONF_DISTANCE): sensor.sensor_schema(
             unit_of_measurement="m",
-            accuracy_decimals=1,
+            accuracy_decimals=0,
             icon="mdi:map-marker-distance",
         ),
     }

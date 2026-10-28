@@ -50,6 +50,9 @@ class TmDataHandler : public Component, public ble_client::BLEClientNode {
 
       case ESP_GATTC_DISCONNECT_EVT:
         this->connected_ = false;
+        // 断开后清掉"首帧"标记：重连后的第一帧无条件发布一次，
+        // 避免 HA 里残留断连前的旧值（速度/坡度/距离看起来"卡住"）
+        this->got_first_frame_ = false;
         break;
 
       case ESP_GATTC_REG_FOR_NOTIFY_EVT:
@@ -105,11 +108,12 @@ class TmDataHandler : public Component, public ble_client::BLEClientNode {
     // 帧头校验：9c25
     if (!(d[0] == 0x9c && d[1] == 0x25)) return;
 
-    // 帧偏移（2026-10-24 逐帧实测确认，298 帧验证）
+    // 帧偏移（2026-10-24 + 2026-10-28 两次实测确认）
     //   [0:2]  9c25               帧头
     //   [2:4]  速度 ×100    小端   0x01c2 = 450  → 4.50 km/h
-    //   [4:6]  累计距离 ×10 小端   2 km/h 跑 18 秒 +10 → 米
-    //   [6:8]  坡度 ×10     大端   0x0028 = 40 → 4.0%, 0x003c = 60 → 6.0%, 0x0050 = 80 → 8.0%
+    //   [4:6]  累计距离，单位米  小端
+    //          2026-10-28 实测：原始值 2270，按速度积分 2335 m → 单位就是米，不要再除 10
+    //   [6:8]  坡度 ×10     大端   0x0028 = 40 → 4.0%, 0x0050 = 80 → 8.0%
     //   [8:11] 00 ff 7f           固定
     //   [11:]  递增计数（跑动时）
     //
@@ -119,7 +123,7 @@ class TmDataHandler : public Component, public ble_client::BLEClientNode {
     uint16_t raw_incline = static_cast<uint16_t>((d[6] << 8) | d[7]);   // 大端
 
     float spd = raw_speed / 100.0f;
-    float dist_m = raw_dist / 10.0f;
+    float dist_m = static_cast<float>(raw_dist);   // 帧里就是米，不是 0.1 米
     float inc = raw_incline / 10.0f;
 
     // 首帧必须发布（否则 0 -> 0 的差值判断会永远跳过）
@@ -139,8 +143,14 @@ class TmDataHandler : public Component, public ble_client::BLEClientNode {
       this->speed_kmh_ = spd;
       if (this->speed_sensor_ != nullptr) this->speed_sensor_->publish_state(spd);
     }
-    // 累计距离
-    if (fabsf(dist_m - this->dist_m_) > 0.5f) {
+    // 坡度：以前只发首帧，跑动中变坡完全不更新 → 跑带 4%→8%→2% 时 HA 一直显示 0.0
+    if (fabsf(inc - this->incline_pct_) > 0.05f) {
+      ESP_LOGD(TAG_TM, "坡度 %.1f -> %.1f", this->incline_pct_, inc);
+      this->incline_pct_ = inc;
+      if (this->incline_sensor_ != nullptr) this->incline_sensor_->publish_state(inc);
+    }
+    // 累计距离（跑步机侧会归零，停跑/复位时 dist_m 会跳回 0，照实发布）
+    if (fabsf(dist_m - this->dist_m_) > 5.0f) {
       this->dist_m_ = dist_m;
       if (this->dist_sensor_ != nullptr) this->dist_sensor_->publish_state(dist_m);
     }
