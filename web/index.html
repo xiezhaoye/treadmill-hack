@@ -807,7 +807,16 @@ footer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11
 
     if (currentTab === 'records'){
       renderRecords();
-      if (!runs.loadedAt) loadRunsFromHA(false).then(renderRecords).catch(()=>{});
+      if (!runs.loadedAt){
+        loadRunsFromHA(false)
+          .then(renderRecords)
+          .catch(e => {
+            const box = $('recordsList');
+            if (box) box.innerHTML = '<div class="group"><div class="stat"><div class="k" style="color:var(--red)">加载失败：' +
+              (e && e.message ? e.message : '未知错误') +
+              '<span class="sub2">请点右上角刷新重试</span></div></div></div>';
+          });
+      }
     }
     render();
   }
@@ -843,7 +852,7 @@ footer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11
   const MERGE_WINDOW = 15000;      // 15 秒内连续调整合并
   const INC_STEP     = 1;          // 坡度整数
 
-  const runs = { list: [], loadedAt: 0, loading: false };
+  const runs = { list: [], loadedAt: 0, updatedAt: 0, loading: false };
 
   /* ── HA 查询 ── */
   async function haHistory(entity, startISO){
@@ -900,7 +909,9 @@ footer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11
       // 收集所有「变化事件」（速度 + 坡度）
       const events = [];
       let prevS = r.pts[0][1];
-      let prevI = Math.round(valueAt(incline, r.start));
+      // 旧固件（2026-10-24 03:20:46Z 之前）坡度字段是累计值，全部置 0
+      const legacyRun = r.start < FIRMWARE_FIX_TS;
+      let prevI = legacyRun ? 0 : Math.round(valueAt(incline, r.start));
 
       events.push({t: r.start, speed: +prevS.toFixed(1),
                    incline: legacyRun ? 0 : prevI, kind:'start'});
@@ -966,34 +977,46 @@ footer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11
   }
 
   /* ── 加载 ── */
+  // HA 的 /api/history/period 单次最多返回 1 天数据，
+  // 所以按天分段查询再合并。
+  const HISTORY_DAYS = 7;   // 往回查几天
+
   async function loadRunsFromHA(force){
     if (runs.loading) return;
     const now = Date.now();
-    if (!force && runs.loadedAt && now - runs.loadedAt < CACHE_TTL) return;
+    if (!force && runs.loadedAt && runs.updatedAt && now - runs.updatedAt < CACHE_TTL) return;
 
     runs.loading = true;
+    renderRecords();      // 显示"加载中"
     try {
-      // 拉最近 7 天
-      const since = new Date(now - 7*24*3600*1000);
-      since.setHours(0,0,0,0);
-      const startISO = since.toISOString();
+      const spdAll = [], incAll = [];
+      const today = new Date(); today.setHours(0,0,0,0);
 
-      const [spd, inc] = await Promise.all([
-        haHistory(ENT_SPEED, startISO),
-        haHistory(ENT_INCLINE, startISO),
-      ]);
+      // 逐天查询（从今天往前，含今天）
+      for (let d = 0; d < HISTORY_DAYS; d++){
+        const dayStart = new Date(today.getTime() - d*86400000);
+        const iso = dayStart.toISOString();
+        const [s, i] = await Promise.all([
+          haHistory(ENT_SPEED, iso).catch(() => []),
+          haHistory(ENT_INCLINE, iso).catch(() => []),
+        ]);
+        if (s.length) spdAll.push(...s);
+        if (i.length) incAll.push(...i);
+      }
 
-      const S = toSeries(spd), I = toSeries(inc);
+      const S = toSeries(spdAll), I = toSeries(incAll);
       runs.list = buildRuns(S, I);
       runs.loadedAt = now;
+      runs.updatedAt = now;
 
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify({at: now, list: runs.list})); } catch(e){}
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({at: now, list: runs.list}));
+      } catch(e){}
     } catch(e){
-      console.error('加载记录失败', e);
-      // 回退到缓存
+      console.error('[loadRuns]', e);
       try {
         const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-        if (c && c.list){ runs.list = c.list; }
+        if (c && c.list && c.list.length){ runs.list = c.list; }
       } catch(e2){}
       throw e;
     } finally {
@@ -1201,7 +1224,8 @@ footer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11
         toast('已刷新实况数据', 1200);
       }
     } catch(e){
-      toast('刷新失败：' + e.message, 2000);
+      console.error('[refresh]', e);
+      toast('刷新失败：' + (e && e.message ? e.message : String(e)), 3000);
     }
   }
 
