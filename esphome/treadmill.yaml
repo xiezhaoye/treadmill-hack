@@ -80,16 +80,19 @@ wifi:
 captive_portal:
 
 logger:
-  level: DEBUG
+  # 2026-11-13: DEBUG → INFO。原先 ble_client / treadmill / bluetooth_proxy 全是 DEBUG，
+  # 跑步时每秒 2+ 帧数据 + 大量日志走 WiFi；ESP32 的 WiFi 与 BLE 共用同一个 2.4G 射频
+  # 分时切换，日志把射频时间切碎会饿死跑步机那条 BLE 链路。
+  level: INFO
   # ESP32-S3 原生 USB 口的日志通道（否则日志走 UART0，USB 口收不到）
   hardware_uart: USB_CDC
   logs:
     esp32_ble_tracker: WARN
-    ble_client: DEBUG
+    ble_client: WARN
     component: WARN
-    bluetooth_proxy: DEBUG
+    bluetooth_proxy: WARN
     # 自定义组件日志（必须显式声明，否则被 component:WARN 兜底压制）
-    treadmill: DEBUG
+    treadmill: INFO
 
 api:
   encryption:
@@ -108,8 +111,9 @@ esp32_ble:
 
 esp32_ble_tracker:
   scan_parameters:
+    # 2026-11-13: window 160ms → 32ms（占空比 50% → 10%）。持续 50% 扫描会长期占射频。
     interval: 320ms
-    window: 160ms
+    window: 32ms
     active: true
 
 # 暴露 BLE 扫描结果给 API，便于诊断（同时也给 Home Assistant 当蓝牙代理用）
@@ -117,7 +121,10 @@ debug:
   update_interval: 60s
 
 bluetooth_proxy:
-  active: true
+  # 2026-11-13: active: true → false。HA 主动去连别的 BLE 设备会抢射频时间与连接槽，
+  # 而跑步机链路余量本来就小（空闲 -78 dBm / 跑步中 -102 dBm）。组件保留，
+  # 仍能被被动扫描到，只是不再由 HA 触发主动连接。
+  active: false
 
 ble_client:
   - mac_address: ${treadmill_mac}
@@ -129,30 +136,45 @@ ble_client:
     #   - 写解锁码后跑步机会重置 GATT 会话，必须等 2 秒再发下一条
     on_connect:
       then:
-        - logger.log: "跑步机已连接，2 秒后自动解锁"
         - lambda: |-
             id(tm_connected) = true;
-        - delay: 2s
-        # ---- 1. 写解锁码 ----
-        - lambda: |-
-            ESP_LOGI("treadmill", "[自动] 写解锁码");
-        - ble_client.ble_write:
-            id: tm
-            service_uuid: "00001826-0000-1000-8000-00805f9b34fb"
-            characteristic_uuid: "d18d2c10-c44c-11e8-a355-529269fb1459"
-            value: !lambda 'return tm_hex_to_bytes("${unlock_code}");'
-        # ---- 2. 等跑步机重置 GATT 会话 ----
-        - delay: 2s
-        # ---- 3. 请求控制权 ----
-        - lambda: |-
-            ESP_LOGI("treadmill", "[自动] 请求控制权");
-        - ble_client.ble_write:
-            id: tm
-            service_uuid: "00001826-0000-1000-8000-00805f9b34fb"
-            characteristic_uuid: "00002ad9-0000-1000-8000-00805f9b34fb"
-            value: [0x00]
-        - delay: 500ms
-        - logger.log: "自动握手完成，可以启动跑步机了"
+        # 2026-11-13：只在「还没握过手」或「超过 10 分钟（多半跑步机断电重来）」
+        # 时才重写解锁码。写解锁码会让跑步机重置 GATT 会话，纯抖动重连再写一次
+        # 等于自己把刚建立的链路踢掉 → 重连抖动被放大。
+        - if:
+            condition:
+              lambda: |-
+                return !id(tm_handshake_done) ||
+                       (millis() - id(tm_handshake_ts) > 600000UL);
+            then:
+              - logger.log: "已连接，2 秒后自动解锁（首次 / 超时重握手）"
+              - delay: 2s
+              # ---- 1. 写解锁码 ----
+              - lambda: |-
+                  ESP_LOGI("treadmill", "[自动] 写解锁码");
+              - ble_client.ble_write:
+                  id: tm
+                  service_uuid: "00001826-0000-1000-8000-00805f9b34fb"
+                  characteristic_uuid: "d18d2c10-c44c-11e8-a355-529269fb1459"
+                  value: !lambda 'return tm_hex_to_bytes("${unlock_code}");'
+              # ---- 2. 等跑步机重置 GATT 会话 ----
+              - delay: 2s
+              # ---- 3. 请求控制权 ----
+              - lambda: |-
+                  ESP_LOGI("treadmill", "[自动] 请求控制权");
+              - ble_client.ble_write:
+                  id: tm
+                  service_uuid: "00001826-0000-1000-8000-00805f9b34fb"
+                  characteristic_uuid: "00002ad9-0000-1000-8000-00805f9b34fb"
+                  value: [0x00]
+              - delay: 500ms
+              - lambda: |-
+                  id(tm_handshake_done) = true;
+                  id(tm_handshake_ts) = millis();
+              - logger.log: "自动握手完成，可以启动跑步机了"
+            else:
+              - logger.log: "重连（10 分钟内已握手）：跳过解锁写入，避免重置 GATT 会话"
+
     on_disconnect:
       then:
         - logger.log: "跑步机断开"
@@ -171,6 +193,15 @@ globals:
     type: bool
     restore_value: false
     initial_value: "false"
+  # 2026-11-13: 握手状态。避免每次重连都重写解锁码（会重置跑步机的 GATT 会话）。
+  - id: tm_handshake_done
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: tm_handshake_ts
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
   - id: tm_speed_kmh
     type: float
     restore_value: false
