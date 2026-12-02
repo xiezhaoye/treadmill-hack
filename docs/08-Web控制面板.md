@@ -330,3 +330,23 @@ curl http://192.168.199.74:8099/health
 3. **页面走 HTTP**。同源的 `/events` 和 REST 不受影响，但如果以后加 HTTPS，需要同步调整代理。
 
 4. **ESP32 断电时**：页面能正常打开（静态文件在 5095），但所有控制失效，状态显示「未连接」。SSE 会持续重连。
+
+## 2026-12-02 更新：令牌改持久路径 + systemd 托管
+
+**问题**：面板的「记录」页要读 HA 历史，服务端从 `/tmp/ha_token` 取令牌——`/tmp` 重启即清空，
+5095 一重启就变成 `500 HA token missing`，页面显示「还没有记录」。
+
+**已改**：
+
+| 项 | 之前 | 现在 |
+|---|---|---|
+| 令牌路径 | `/tmp/ha_token`（重启丢失） | `~/treadmill-web/ha_token`（600，持久） |
+| 启动方式 | 手工 `nohup python3 treadmill-web.py` | **systemd `treadmill-web.service`**（`Restart=always` + `enable` 开机自启） |
+| 环境变量 | 无 | `ESP_HOST=192.168.199.123`、`HA_HOST=192.168.199.109`、`HA_PORT=8123`、`HA_TOKEN_FILE=~/treadmill-web/ha_token` |
+
+`treadmill-web.py` 里 `HA_TOKEN_FILE` 的默认值也同步改成了持久路径。
+
+**注意**：换成 systemd 前必须先 kill 掉手工起的旧进程（否则 `Errno 98 Address already in use`）。
+
+**验证**：`curl http://192.168.199.74:8099/ha/history?entity=sensor.yang_tai_pao_bu_ji_treadmill_current_speed&start=<当天0点>`
+返回条数 > 0 即正常；「记录」页会把每次跑步（速度 >0.5 连续 ≥20 秒）聚合成一条。
