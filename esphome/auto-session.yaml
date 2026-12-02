@@ -101,7 +101,7 @@ globals:
 # ---------------------------------------------------------------------------
 sensor:
   - platform: template
-    name: "跑步机 会话时长"
+    name: "跑步机 会话时长 Duration"
     id: sess_duration
     icon: mdi:timer-outline
     unit_of_measurement: "min"
@@ -109,7 +109,7 @@ sensor:
     update_interval: never
 
   - platform: template
-    name: "跑步机 会话距离"
+    name: "跑步机 会话距离 Distance"
     id: sess_distance
     icon: mdi:map-marker-distance
     unit_of_measurement: "km"
@@ -117,7 +117,7 @@ sensor:
     update_interval: never
 
   - platform: template
-    name: "跑步机 会话平均速度"
+    name: "跑步机 会话均速 AvgSpeed"
     id: sess_avg_speed
     icon: mdi:speedometer
     unit_of_measurement: "km/h"
@@ -125,7 +125,7 @@ sensor:
     update_interval: never
 
   - platform: template
-    name: "跑步机 会话最高速度"
+    name: "跑步机 会话最高 MaxSpeed"
     id: sess_max_speed_sensor
     icon: mdi:speedometer
     unit_of_measurement: "km/h"
@@ -133,7 +133,7 @@ sensor:
     update_interval: never
 
   - platform: template
-    name: "跑步机 会话坡度范围"
+    name: "跑步机 会话坡度 Incline"
     id: sess_incline_range
     icon: mdi:slope-uphill
     unit_of_measurement: "%"
@@ -144,13 +144,13 @@ sensor:
 # ---------------------------------------------------------------------------
 text_sensor:
   - platform: template
-    name: "跑步机 上次会话摘要"
+    name: "跑步机 上次摘要 Summary"
     id: sess_summary
     icon: mdi:text-box-outline
     update_interval: never
 
   - platform: template
-    name: "跑步机 会话状态"
+    name: "跑步机 会话状态 SessionState"
     id: sess_state_text
     icon: mdi:state-machine
     update_interval: 2s

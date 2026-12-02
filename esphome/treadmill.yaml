@@ -49,6 +49,10 @@ esphome:
       - lambda: |-
           ESP_LOGI("treadmill", "系统启动完成，等待 BLE 连接");
 
+# 会话自动记录（速度 0→非0 视为开始、回到 0 持续 60s 视为结束，跑完把摘要发到 HA）
+packages:
+  auto_session: !include auto-session.yaml
+
 esp32:
   board: esp32-s3-devkitc-1
   variant: esp32s3
