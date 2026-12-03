@@ -350,3 +350,18 @@ curl http://192.168.199.74:8099/health
 
 **验证**：`curl http://192.168.199.74:8099/ha/history?entity=sensor.yang_tai_pao_bu_ji_treadmill_current_speed&start=<当天0点>`
 返回条数 > 0 即正常；「记录」页会把每次跑步（速度 >0.5 连续 ≥20 秒）聚合成一条。
+
+## 2026-12-03 更新：左上角下拉加 Home Assistant 入口
+
+Home 下拉菜单现在三项：**跑步机 / ESP32 / Home Assistant**。点 HA 项 → **新标签页打开 HA**（`window.open(..., '_blank', 'noopener')`），
+本页面子视图不变、菜单自动收起。
+
+地址自适应：
+
+| 访问面板的方式 | 打开的 HA 地址 |
+|---|---|
+| `http://192.168.199.74:8099`（局域网） | `http://192.168.199.109:8123` |
+| 经 Tailnet（`100.x`，如 `http://100.124.247.65:8099`） | `http://100.66.34.88:8123` |
+
+判断逻辑写在 `index.html` 的 `data-view="ha"` 点击回调里：取 `location.hostname`，命中 `100.64.0.0/10` 就用 Tailnet 地址；
+也可以用 `window.__HA_URL` 覆盖。

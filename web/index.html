@@ -490,6 +490,10 @@ footer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11
     ESP32
     <svg class="check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
   </div>
+  <div class="menu-item" data-view="ha">
+    <svg viewBox="0 0 24 24"><path d="M3 10.6 12 3.2l9 7.4"/><path d="M5.2 9.6V21h13.6V9.6"/><path d="M9.4 21v-5.6h5.2V21"/></svg>
+    Home Assistant
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -737,6 +741,19 @@ footer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11
 
   document.querySelectorAll('.menu-item').forEach(item => {
     item.addEventListener('click', () => {
+      // Home Assistant：新标签页打开（不改变本页面子视图）
+      if (item.dataset.view === 'ha') {
+        // 局域网访问面板 → 用 HA 的 LAN 地址；经 Tailnet(100.64/10) 访问 → 用 HA 的 Tailnet 地址
+        const base = window.__HA_URL || (function(){
+          const h = location.hostname || '';
+          const m = h.match(/^(\d+)\.(\d+)\./);
+          if (m && +m[1] === 100 && +m[2] >= 64) return 'http://100.66.34.88:8123';
+          return 'http://192.168.199.109:8123';
+        })();
+        window.open(base.replace(/\/+$/, '') + '/', '_blank', 'noopener');
+        closeMenu();
+        return;
+      }
       currentSub = item.dataset.view === 'esp32' ? 'esp32' : 'treadmill';
       localStorage.setItem('treadmill_sub', currentSub);
       currentTab = 'live';                      // 切换设备回到实况
